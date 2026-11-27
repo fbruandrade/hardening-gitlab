@@ -1,0 +1,54 @@
+# Arquivo: <security-policy-project>/.gitlab/security-policies/policy.yml
+# Requer GitLab Ultimate. Substitua os IDs (grupos, framework, usuarios) pelos do seu ambiente.
+# Toda mudanca neste repositorio DEVE exigir MR com 2 aprovacoes (e ficar sob CODEOWNERS de Seguranca).
+---
+pipeline_execution_policy:
+  - name: "Guard de execucao + gates obrigatorios"
+    description: "Injeta o guard (.pipeline-policy-pre) e o notificador de break-glass em todo projeto do framework."
+    enabled: true
+    pipeline_config_strategy: inject_policy      # inject_ci esta deprecated desde 17.9
+    suffix: never                                # falha se houver colisao de nome de job (detecta tentativa de sombrear)
+    skip_ci:
+      allowed: false                             # ninguem usa [skip ci] para fugir da policy (skip_ci NAO e break-glass)
+    variables_override:
+      allowed: false                             # projeto/usuario NAO sobrescreve variaveis da policy
+      exceptions:
+        - GUARD_READ_TOKEN                       # unica variavel externa que o guard precisa ler (group variable)
+    content:
+      include:
+        - project: seguranca/security-policy-project
+          file: policy-ci.yml
+          ref: main
+    policy_scope:
+      compliance_frameworks:
+        - id: 12                                 # framework "deploy-k8s-prod"
+      # projects: { including: [{ id: 361 }], excluding: [{ id: 456 }] }
+
+approval_policy:
+  - name: "2 aprovacoes + SoD em branches protegidos"
+    description: "Aprovacao obrigatoria, autor/committer nao aprovam, reautenticacao, sem force-push."
+    enabled: true
+    policy_scope:
+      compliance_frameworks:
+        - id: 12
+    rules:
+      - type: any_merge_request
+        branch_type: protected
+        commits: any
+    actions:
+      - type: require_approval
+        approvals_required: 2
+        group_approvers_ids: [111]               # grupo "release-approvers"
+      - type: send_bot_message
+        enabled: true
+    approval_settings:
+      prevent_approval_by_author: true
+      prevent_approval_by_commit_author: true
+      remove_approvals_with_new_commit: true
+      require_password_to_approve: true
+      block_branch_modification: true            # ninguem remove a protecao do branch
+      prevent_pushing_and_force_pushing: true
+    # BREAK-GLASS do MR: quem pode furar a aprovacao, informando MOTIVO (gera audit event; GA no 18.6)
+    bypass_settings:
+      groups:
+        - id: 222                                # grupo "break-glass-operators" (membership com expires_at)

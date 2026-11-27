@@ -1,0 +1,52 @@
+# .gitlab-ci.yml de um projeto (k8s). Os gates (guard/aprovacoes) vem da PEP; aqui so o deploy.
+stages: [build, deploy]
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^(v\d|emergency-)/'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+# --- Caminho NORMAL: tag v* (protegida) -> runner protegido -> env com 2 aprovacoes ---
+deploy:production:
+  stage: deploy
+  tags: [k8s-prod]                       # runner de grupo, 'Protected', sem 'run untagged'
+  image: registry.exemplo.local/ci/kubectl:1.31
+  environment:
+    name: production                     # protected environment + deployment approvals
+    action: start
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d/ && $CI_COMMIT_REF_PROTECTED == "true"'
+  script:
+    # O agente k8s exige ambiente 'production' (ci_access.environments) e ref protegida.
+    - kubectl config use-context plataforma/agentes:prod-agent
+    - kubectl -n "${KUBE_NAMESPACE}" set image deploy/app app="${CI_REGISTRY_IMAGE}:${CI_COMMIT_TAG}"
+    - kubectl -n "${KUBE_NAMESPACE}" rollout status deploy/app --timeout=300s
+
+# --- BREAK-GLASS: tag emergency-* (so break-glass-operators criam) -> env proprio, 1 aprovacao do on-call de seguranca ---
+deploy:break-glass:
+  stage: deploy
+  tags: [k8s-prod]
+  image: registry.exemplo.local/ci/kubectl:1.31
+  environment:
+    name: production-break-glass         # protected env: deploy=break-glass-operators; approval=security-oncall (1)
+    action: start
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^emergency-/ && $CI_COMMIT_REF_PROTECTED == "true"'
+  script:
+    - kubectl config use-context plataforma/agentes:prod-agent
+    - kubectl -n "${KUBE_NAMESPACE}" set image deploy/app app="${CI_REGISTRY_IMAGE}:${CI_COMMIT_TAG#emergency-}"
+    - kubectl -n "${KUBE_NAMESPACE}" rollout status deploy/app --timeout=300s
+
+# --- VMs: mesmo desenho; troca o runner (tag vm-prod, executor shell/docker-autoscaler) e as credenciais via OIDC ---
+deploy:vm-production:
+  stage: deploy
+  tags: [vm-prod]
+  environment: { name: production-vm, action: start }
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.exemplo.local   # sem segredo estatico no GitLab; Vault valida claims (ref_protected, environment_protected)
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d/ && $CI_COMMIT_REF_PROTECTED == "true"'
+  script:
+    - ./deploy-vm.sh

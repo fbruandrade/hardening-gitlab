@@ -1,0 +1,11 @@
+# .gitlab/agents/prod-agent/config.yaml  (projeto do agente: plataforma/agentes)
+# O agente so atende jobs de refs protegidas E do ambiente indicado -> fecha o "atalho" de usar o runner certo sem passar pelas aprovacoes.
+ci_access:
+  groups:
+    - id: plataforma/apps
+      protected_branches_only: true
+      environments:
+        - production
+        - production-break-glass
+      access_as:
+        ci_job: {}          # identidade k8s = job; RBAC por grupo/projeto/ambiente (gitlab:project_env:<id>:<env>)

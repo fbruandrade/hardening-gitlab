@@ -1,0 +1,26 @@
+# Trecho do config.toml do runner de PRODUCAO (Helm: values.yaml -> runners.config).
+# Runner de GRUPO criado via fluxo novo (token glrt-); no GitLab: Protected=on, Run untagged=off, tags=k8s-prod, Maximum job timeout=3600.
+concurrent = 10
+check_interval = 3
+
+[[runners]]
+  name = "k8s-prod"
+  url = "https://gitlab.exemplo.local"
+  tls-ca-file = "/etc/gitlab-runner/certs/ca.crt"      # CA interna (cert autoassinado)
+  executor = "kubernetes"
+  [runners.kubernetes]
+    namespace = "gitlab-runner-prod"                   # namespace DEDICADO e isolado (NetworkPolicy deny-by-default)
+    namespace_per_job = false                          # true se quiser isolamento forte por job
+    namespace_overwrite_allowed = ""                   # vazio = job NAO escolhe namespace
+    service_account_overwrite_allowed = ""             # vazio = job NAO escolhe service account
+    service_account = "ci-job-prod"                    # SA minima; deploys usam o agente k8s, nao este SA
+    automount_service_account_token = false
+    privileged = false
+    allow_privilege_escalation = false
+    allowed_images = ["registry.exemplo.local/*:*"]    # so imagens do registry interno
+    allowed_services = ["registry.exemplo.local/*:*"]
+    allowed_pull_policies = ["always"]
+    pull_policy = ["always"]
+    [runners.kubernetes.pod_security_context]
+      run_as_non_root = true
+      run_as_user = 1000
